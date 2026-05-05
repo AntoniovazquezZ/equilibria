@@ -34,6 +34,24 @@ class WhatsAppWebhookController extends Controller
             $from = $request->input('From'); // WhatsApp number (format: whatsapp:+521234567890)
             $body = $request->input('Body'); // Message content
             $profileName = $request->input('ProfileName'); // Sender name
+            $numMedia = (int) $request->input('NumMedia', 0);
+
+            // Check if message contains audio - delegate to audio controller
+            if ($numMedia > 0) {
+                $mediaContentType = $request->input('MediaContentType0');
+                if (str_contains($mediaContentType, 'audio')) {
+                    Log::info('Audio detected, delegating to audio controller');
+                    $audioController = new \App\Http\Controllers\WhatsAppAudioController();
+                    return $audioController->webhook($request);
+                }
+            }
+
+            // Check if it's a help command - delegate to audio controller
+            if (preg_match('/^(ayuda|help|audio|transcri)/i', trim($body))) {
+                Log::info('Help/Audio command detected, delegating to audio controller');
+                $audioController = new \App\Http\Controllers\WhatsAppAudioController();
+                return $audioController->webhook($request);
+            }
 
             // Extract phone number without whatsapp: prefix
             $phoneNumber = str_replace('whatsapp:', '', $from);

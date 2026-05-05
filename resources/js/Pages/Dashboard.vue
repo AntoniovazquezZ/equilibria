@@ -24,24 +24,66 @@ const filterOptions = ref([
     { label: 'Último Mes', value: 'last_month' },
     { label: 'Este Año', value: 'current_year' },
     { label: 'Último Año', value: 'last_year' },
-    { label: 'Rango Personalizado', value: 'custom' },
 ]);
 
 const selectedFilter = ref('current_month');
-const startDate = ref(null);
-const endDate = ref(null);
-const showCustomRange = computed(() => selectedFilter.value === 'custom');
+const selectedMonth = ref(null);
+
+// Computed property for period label
+const periodLabel = computed(() => {
+    if (selectedMonth.value) {
+        const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                           'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        const month = monthNames[selectedMonth.value.getMonth()];
+        const year = selectedMonth.value.getFullYear();
+        return `${month} ${year}`;
+    }
+
+    switch (selectedFilter.value) {
+        case 'current_month':
+            const currentMonth = new Date();
+            const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                               'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+            return `${monthNames[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`;
+        case 'last_month':
+            const lastMonth = new Date();
+            lastMonth.setMonth(lastMonth.getMonth() - 1);
+            const lastMonthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+                                   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+            return `${lastMonthNames[lastMonth.getMonth()]} ${lastMonth.getFullYear()}`;
+        case 'current_year':
+            return `Año ${new Date().getFullYear()}`;
+        case 'last_year':
+            return `Año ${new Date().getFullYear() - 1}`;
+        case 'custom_month':
+            return 'Mes Personalizado';
+        default:
+            return 'Este Mes';
+    }
+});
 
 // Apply date filter
 const applyFilter = () => {
     const params = { filter: selectedFilter.value };
 
-    if (selectedFilter.value === 'custom' && startDate.value && endDate.value) {
-        params.start_date = startDate.value.toISOString().split('T')[0];
-        params.end_date = endDate.value.toISOString().split('T')[0];
-    }
-
     router.get('/dashboard', params, {
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
+
+// Apply month filter when month is selected
+const applyMonthFilter = () => {
+    if (!selectedMonth.value) return;
+
+    const year = selectedMonth.value.getFullYear();
+    const month = selectedMonth.value.getMonth() + 1;
+
+    router.get('/dashboard', {
+        filter: 'custom_month',
+        year: year,
+        month: month
+    }, {
         preserveState: true,
         preserveScroll: true,
     });
@@ -50,8 +92,7 @@ const applyFilter = () => {
 // Reset filter
 const resetFilter = () => {
     selectedFilter.value = 'current_month';
-    startDate.value = null;
-    endDate.value = null;
+    selectedMonth.value = null;
     router.get('/dashboard', {}, {
         preserveState: true,
         preserveScroll: true,
@@ -197,42 +238,26 @@ const goToTransaction = (id) => {
                                     optionValue="value"
                                     placeholder="Selecciona un período"
                                     class="w-full"
+                                    @change="applyFilter"
                                 />
                             </div>
 
-                            <div v-if="showCustomRange" class="flex-1 min-w-[200px]">
+                            <div class="flex-1 min-w-[200px]">
                                 <label class="block text-sm font-medium text-gray-700 mb-2">
-                                    Fecha Inicio
+                                    Seleccionar Mes
                                 </label>
                                 <Calendar
-                                    v-model="startDate"
-                                    dateFormat="dd/mm/yy"
-                                    placeholder="Fecha inicio"
+                                    v-model="selectedMonth"
+                                    view="month"
+                                    dateFormat="mm/yy"
+                                    placeholder="Selecciona un mes"
                                     :showIcon="true"
                                     class="w-full"
-                                />
-                            </div>
-
-                            <div v-if="showCustomRange" class="flex-1 min-w-[200px]">
-                                <label class="block text-sm font-medium text-gray-700 mb-2">
-                                    Fecha Fin
-                                </label>
-                                <Calendar
-                                    v-model="endDate"
-                                    dateFormat="dd/mm/yy"
-                                    placeholder="Fecha fin"
-                                    :showIcon="true"
-                                    class="w-full"
+                                    @date-select="applyMonthFilter"
                                 />
                             </div>
 
                             <div class="flex gap-2">
-                                <Button
-                                    label="Aplicar"
-                                    icon="pi pi-check"
-                                    @click="applyFilter"
-                                    :disabled="showCustomRange && (!startDate || !endDate)"
-                                />
                                 <Button
                                     label="Limpiar"
                                     icon="pi pi-times"
@@ -246,9 +271,9 @@ const goToTransaction = (id) => {
                 </Card>
 
                 <!-- Stats Cards -->
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6">
                     <!-- Total Balance -->
-                    <Card>
+                    <!-- <Card>
                         <template #content>
                             <div class="flex items-center justify-between">
                                 <div>
@@ -262,7 +287,7 @@ const goToTransaction = (id) => {
                                 </div>
                             </div>
                         </template>
-                    </Card>
+                    </Card> -->
 
                     <!-- This Month Expenses -->
                     <Card>
@@ -321,7 +346,10 @@ const goToTransaction = (id) => {
                 <Card class="mb-6">
                     <template #title>
                         <div class="flex items-center justify-between">
-                            <span>Gastos vs Ingresos</span>
+                            <div>
+                                <span class="text-lg font-semibold">Gastos vs Ingresos</span>
+                                <p class="text-sm text-gray-500 mt-1">{{ periodLabel }}</p>
+                            </div>
                             <i class="pi pi-chart-bar text-gray-400"></i>
                         </div>
                     </template>

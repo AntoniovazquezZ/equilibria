@@ -100,4 +100,80 @@ class RecurringRule extends Model
     {
         return $query->where('next_date', '<=', now()->toDateString());
     }
+
+    /**
+     * Generate the next transaction for this recurring rule.
+     */
+    public function generateNextTransaction(): ?Transaction
+    {
+        if (!$this->is_active || !$this->shouldGenerateNext()) {
+            return null;
+        }
+
+        $transaction = Transaction::create([
+            'user_id' => $this->user_id,
+            'account_id' => $this->account_id,
+            'category_id' => $this->category_id,
+            'merchant_id' => $this->merchant_id,
+            'amount' => $this->amount,
+            'currency' => $this->currency,
+            'date' => $this->next_date,
+            'type' => $this->type,
+            'description' => $this->description ?? $this->name,
+            'notes' => $this->notes ?? 'Generado automáticamente desde regla recurrente',
+            'is_recurring' => true,
+            'recurring_rule_id' => $this->id,
+            'source' => 'recurring',
+        ]);
+
+        // Update account balance
+        if ($this->type === 'income') {
+            $this->account->addPayment($this->amount);
+        } else {
+            $this->account->addCharge($this->amount);
+        }
+
+        // Update the recurring rule
+        $this->update([
+            'next_date' => $this->calculateNextDate(),
+            'last_generated_at' => now(),
+        ]);
+
+        return $transaction;
+    }
+
+    /**
+     * Check if we should generate the next occurrence.
+     */
+    public function shouldGenerateNext(): bool
+    {
+        // Check if next date has passed
+        if ($this->next_date > now()->toDateString()) {
+            return false;
+        }
+
+        // Check if we have an end date and it has passed
+        if ($this->end_date && $this->next_date > $this->end_date) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Calculate the next occurrence date based on frequency.
+     */
+    public function calculateNextDate(): \Carbon\Carbon
+    {
+        $currentNext = \Carbon\Carbon::parse($this->next_date);
+        $interval = $this->interval ?? 1;
+
+        return match ($this->frequency) {
+            'daily' => $currentNext->addDays($interval),
+            'weekly' => $currentNext->addWeeks($interval),
+            'monthly' => $currentNext->addMonths($interval),
+            'yearly' => $currentNext->addYears($interval),
+            default => $currentNext->addMonths($interval),
+        };
+    }
 }

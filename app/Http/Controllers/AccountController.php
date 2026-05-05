@@ -29,22 +29,43 @@ class AccountController extends Controller
             'color' => 'nullable|string|max:7',
             'icon' => 'nullable|string|max:255',
             'notes' => 'nullable|string',
+            'credit_limit' => 'nullable|numeric|min:0',
+            'card_last_four' => 'nullable|string|max:4',
+            'bank_name' => 'nullable|string|max:255',
         ]);
 
-        $account = Account::create([
+        $accountData = [
             'user_id' => $request->user()->id,
             'name' => $validated['name'],
             'type' => $validated['type'],
-            'initial_balance' => $validated['initial_balance'],
-            'current_balance' => $validated['initial_balance'],
             'currency' => $validated['currency'],
             'color' => $validated['color'] ?? '#6366f1',
             'icon' => $validated['icon'] ?? 'pi-wallet',
             'notes' => $validated['notes'] ?? null,
             'is_active' => true,
-        ]);
+            'card_last_four' => $validated['card_last_four'] ?? null,
+            'bank_name' => $validated['bank_name'] ?? null,
+        ];
 
-        return redirect()->back()->with('success', 'Cuenta creada exitosamente');
+        if ($validated['type'] === 'credit') {
+            // Tarjeta de crédito
+            $accountData['credit_limit'] = $validated['credit_limit'] ?? 0;
+            $accountData['credit_used'] = 0;
+            $accountData['available_credit'] = $validated['credit_limit'] ?? 0;
+            $accountData['initial_balance'] = 0;
+            $accountData['current_balance'] = 0;
+        } else {
+            // Tarjeta de débito o efectivo
+            $accountData['initial_balance'] = $validated['initial_balance'];
+            $accountData['current_balance'] = $validated['initial_balance'];
+            $accountData['credit_limit'] = null;
+            $accountData['credit_used'] = 0;
+            $accountData['available_credit'] = null;
+        }
+
+        $account = Account::create($accountData);
+
+        return redirect()->back()->with('success', 'Tarjeta creada exitosamente');
     }
 
     public function update(Request $request, Account $account)
@@ -61,11 +82,35 @@ class AccountController extends Controller
             'icon' => 'nullable|string|max:255',
             'is_active' => 'boolean',
             'notes' => 'nullable|string',
+            'credit_limit' => 'nullable|numeric|min:0',
+            'card_last_four' => 'nullable|string|max:4',
+            'bank_name' => 'nullable|string|max:255',
+            'current_balance' => 'nullable|numeric', // Para ajustes manuales en débito
         ]);
 
-        $account->update($validated);
+        $updateData = [
+            'name' => $validated['name'],
+            'type' => $validated['type'],
+            'color' => $validated['color'],
+            'icon' => $validated['icon'],
+            'is_active' => $validated['is_active'] ?? $account->is_active,
+            'notes' => $validated['notes'],
+            'card_last_four' => $validated['card_last_four'] ?? null,
+            'bank_name' => $validated['bank_name'] ?? null,
+        ];
 
-        return redirect()->back()->with('success', 'Cuenta actualizada exitosamente');
+        if ($validated['type'] === 'credit') {
+            $updateData['credit_limit'] = $validated['credit_limit'] ?? $account->credit_limit;
+            // Recalcular crédito disponible
+            $updateData['available_credit'] = $updateData['credit_limit'] - $account->credit_used;
+        } elseif (isset($validated['current_balance'])) {
+            // Solo actualizar balance si se proporciona
+            $updateData['current_balance'] = $validated['current_balance'];
+        }
+
+        $account->update($updateData);
+
+        return redirect()->back()->with('success', 'Tarjeta actualizada exitosamente');
     }
 
     public function destroy(Request $request, Account $account)

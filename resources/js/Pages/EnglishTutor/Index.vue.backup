@@ -1,0 +1,604 @@
+<template>
+    <AppLayout title="English Tutor">
+        <template #header>
+            <h2 class="font-semibold text-xl text-gray-800 leading-tight">
+                English Tutor - Real-time Voice Conversation
+            </h2>
+        </template>
+
+        <div class="py-12">
+            <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+                <div class="bg-white overflow-hidden shadow-xl sm:rounded-lg p-6">
+
+                    <!-- Session Configuration (when not active) -->
+                    <div v-if="!isSessionActive" class="space-y-6">
+                        <h3 class="text-lg font-medium">Start a New Session</h3>
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Mode</label>
+                                <select v-model="sessionConfig.mode" class="w-full border-gray-300 rounded-md shadow-sm">
+                                    <option value="free_conversation">Free Conversation</option>
+                                    <option value="role_play">Role Play</option>
+                                    <option value="drills">Pronunciation Drills</option>
+                                    <option value="flashcards">Flashcards</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Difficulty Level</label>
+                                <select v-model="sessionConfig.difficulty" class="w-full border-gray-300 rounded-md shadow-sm">
+                                    <option value="A1">A1 - Beginner</option>
+                                    <option value="A2">A2 - Elementary</option>
+                                    <option value="B1">B1 - Intermediate</option>
+                                    <option value="B2">B2 - Upper Intermediate</option>
+                                    <option value="C1">C1 - Advanced</option>
+                                    <option value="C2">C2 - Proficiency</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Tutor Voice</label>
+                                <select v-model="sessionConfig.voice" class="w-full border-gray-300 rounded-md shadow-sm">
+                                    <option value="alloy">Alloy</option>
+                                    <option value="echo">Echo</option>
+                                    <option value="shimmer">Shimmer</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <button
+                            @click="startSession"
+                            :disabled="isConnecting"
+                            class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400"
+                        >
+                            {{ isConnecting ? 'Connecting...' : 'Start Session' }}
+                        </button>
+                    </div>
+
+                    <!-- Active Session -->
+                    <div v-else class="space-y-6">
+                        <!-- Status Bar -->
+                        <div class="flex items-center justify-between bg-gray-100 p-4 rounded-lg">
+                            <div class="flex items-center space-x-4">
+                                <div class="flex items-center space-x-2">
+                                    <div :class="connectionStatusClass" class="w-3 h-3 rounded-full"></div>
+                                    <span class="text-sm font-medium">{{ connectionStatus }}</span>
+                                </div>
+                                <div class="text-sm text-gray-600">
+                                    Mode: <span class="font-medium">{{ currentMode }}</span>
+                                </div>
+                                <div class="text-sm text-gray-600">
+                                    Level: <span class="font-medium">{{ sessionConfig.difficulty }}</span>
+                                </div>
+                                <div v-if="latency" class="text-sm text-gray-600">
+                                    Latency: <span class="font-medium">{{ latency }}ms</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <button
+                                    @click="isPaused ? resumeSession() : pauseSession()"
+                                    class="px-4 py-2 bg-yellow-500 text-white rounded hover:bg-yellow-600"
+                                >
+                                    {{ isPaused ? 'Resume' : 'Pause' }}
+                                </button>
+                                <button
+                                    @click="endSession"
+                                    class="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+                                >
+                                    End Session
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Mode Switcher -->
+                        <div class="flex items-center space-x-2 bg-blue-50 p-4 rounded-lg">
+                            <span class="text-sm font-medium">Switch Mode:</span>
+                            <button
+                                v-for="mode in modes"
+                                :key="mode.value"
+                                @click="switchMode(mode.value)"
+                                :class="[
+                                    'px-3 py-1 rounded text-sm',
+                                    currentMode === mode.value ? 'bg-blue-600 text-white' : 'bg-white hover:bg-gray-100'
+                                ]"
+                            >
+                                {{ mode.label }}
+                            </button>
+                        </div>
+
+                        <!-- Conversation Timeline -->
+                        <div class="border rounded-lg p-4 bg-gray-50 max-h-96 overflow-y-auto" ref="timeline">
+                            <div v-if="turns.length === 0" class="text-center text-gray-500 py-8">
+                                Start speaking to begin the conversation...
+                            </div>
+                            <div v-for="turn in turns" :key="turn.id" class="mb-4">
+                                <div :class="[
+                                    'flex',
+                                    turn.speaker === 'user' ? 'justify-end' : 'justify-start'
+                                ]">
+                                    <div :class="[
+                                        'max-w-xs md:max-w-md rounded-lg p-3 shadow',
+                                        turn.speaker === 'user' ? 'bg-blue-600 text-white' : 'bg-white'
+                                    ]">
+                                        <div class="flex items-center justify-between mb-1">
+                                            <span class="text-xs font-semibold">
+                                                {{ turn.speaker === 'user' ? 'You' : 'Tutor' }}
+                                            </span>
+                                            <span class="text-xs opacity-75">
+                                                {{ formatTime(turn.timestamp) }}
+                                            </span>
+                                        </div>
+                                        <p class="text-sm">{{ turn.text }}</p>
+
+                                        <!-- Translation (if enabled) -->
+                                        <p v-if="showSubtitles && turn.translation" class="text-xs mt-2 opacity-75 italic">
+                                            {{ turn.translation }}
+                                        </p>
+
+                                        <!-- Corrections for user turns -->
+                                        <div v-if="turn.speaker === 'user' && turn.corrections && turn.corrections.length > 0" class="mt-2 space-y-1">
+                                            <div v-for="(correction, idx) in turn.corrections" :key="idx" class="text-xs bg-yellow-100 text-yellow-900 p-2 rounded">
+                                                <span class="font-semibold">{{ correction.type }}:</span> {{ correction.message }}
+                                            </div>
+                                        </div>
+
+                                        <!-- Fluency Score -->
+                                        <div v-if="turn.speaker === 'user' && turn.fluencyScore !== null" class="mt-2 text-xs">
+                                            <span class="opacity-75">Fluency:</span>
+                                            <span class="font-semibold ml-1">{{ turn.fluencyScore }}/100</span>
+                                        </div>
+
+                                        <!-- Play audio button for tutor -->
+                                        <button
+                                            v-if="turn.speaker === 'tutor' && turn.audioUrl"
+                                            @click="replayAudio(turn.audioUrl)"
+                                            class="mt-2 text-xs underline hover:opacity-75"
+                                        >
+                                            🔊 Listen again
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Live status indicator -->
+                            <div v-if="currentStatus" class="text-center text-sm text-gray-500 italic">
+                                {{ currentStatus }}
+                            </div>
+                        </div>
+
+                        <!-- Controls -->
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-4">
+                                <label class="flex items-center space-x-2">
+                                    <input type="checkbox" v-model="showSubtitles" class="rounded">
+                                    <span class="text-sm">Show Subtitles/Translations</span>
+                                </label>
+                                <label class="flex items-center space-x-2">
+                                    <input type="checkbox" v-model="pushToTalk" class="rounded">
+                                    <span class="text-sm">Push-to-Talk</span>
+                                </label>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <button
+                                    v-if="pushToTalk"
+                                    @mousedown="startTalking"
+                                    @mouseup="stopTalking"
+                                    @mouseleave="stopTalking"
+                                    class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700"
+                                >
+                                    🎤 Hold to Talk
+                                </button>
+                                <button
+                                    @click="interruptTutor"
+                                    class="px-4 py-2 bg-orange-500 text-white rounded hover:bg-orange-600"
+                                >
+                                    Interrupt
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Analytics (bottom bar) -->
+                        <div class="grid grid-cols-4 gap-4 text-center text-sm">
+                            <div class="bg-white p-3 rounded shadow">
+                                <div class="text-gray-600">Total Turns</div>
+                                <div class="text-2xl font-bold">{{ turns.length }}</div>
+                            </div>
+                            <div class="bg-white p-3 rounded shadow">
+                                <div class="text-gray-600">Avg Fluency</div>
+                                <div class="text-2xl font-bold">{{ averageFluency }}</div>
+                            </div>
+                            <div class="bg-white p-3 rounded shadow">
+                                <div class="text-gray-600">Errors</div>
+                                <div class="text-2xl font-bold">{{ totalErrors }}</div>
+                            </div>
+                            <div class="bg-white p-3 rounded shadow">
+                                <div class="text-gray-600">Duration</div>
+                                <div class="text-2xl font-bold">{{ sessionDuration }}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Recent Sessions -->
+                    <div v-if="!isSessionActive && recentSessions.length > 0" class="mt-8">
+                        <h3 class="text-lg font-medium mb-4">Recent Sessions</h3>
+                        <div class="space-y-2">
+                            <div
+                                v-for="session in recentSessions"
+                                :key="session.id"
+                                class="flex items-center justify-between bg-gray-50 p-4 rounded-lg hover:bg-gray-100"
+                            >
+                                <div>
+                                    <div class="font-medium">{{ session.mode }} - {{ session.difficulty_level }}</div>
+                                    <div class="text-sm text-gray-600">{{ formatDate(session.started_at) }}</div>
+                                </div>
+                                <div class="text-right text-sm">
+                                    <div>CEFR: <span class="font-medium">{{ session.cefr_estimated || 'N/A' }}</span></div>
+                                    <div>Duration: {{ formatDuration(session.duration_seconds) }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </AppLayout>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { router } from '@inertiajs/vue3';
+import AppLayout from '@/Layouts/AppLayout.vue';
+import axios from 'axios';
+import { useSpeechAPI } from '@/composables/useSpeechAPI';
+
+const props = defineProps({
+    recentSessions: Array,
+});
+
+// Initialize Speech API
+const speech = useSpeechAPI();
+
+// Session state
+const isSessionActive = ref(false);
+const isConnecting = ref(false);
+const isPaused = ref(false);
+const pushToTalk = ref(false);
+const showSubtitles = ref(true);
+
+// Configuration
+const sessionConfig = ref({
+    mode: 'free_conversation',
+    difficulty: 'B1',
+    voice: 'alloy'
+});
+
+// Connection state
+const sessionId = ref(null);
+const realtimeConnection = ref(null);
+const connectionStatus = ref('Disconnected');
+const currentStatus = ref('');
+const latency = ref(null);
+
+// Conversation data
+const turns = ref([]);
+const currentMode = ref('free_conversation');
+const turnCounter = ref(0);
+const sessionStartTime = ref(null);
+
+// Audio
+const audioContext = ref(null);
+const mediaStream = ref(null);
+
+// Timeline ref
+const timeline = ref(null);
+
+// Modes
+const modes = [
+    { value: 'free_conversation', label: 'Free Talk' },
+    { value: 'role_play', label: 'Role Play' },
+    { value: 'drills', label: 'Drills' },
+    { value: 'flashcards', label: 'Flashcards' }
+];
+
+// Computed
+const connectionStatusClass = computed(() => {
+    if (connectionStatus.value === 'Connected') return 'bg-green-500';
+    if (connectionStatus.value === 'Connecting...') return 'bg-yellow-500';
+    return 'bg-red-500';
+});
+
+const averageFluency = computed(() => {
+    const userTurns = turns.value.filter(t => t.speaker === 'user' && t.fluencyScore !== null);
+    if (userTurns.length === 0) return '--';
+    const avg = userTurns.reduce((sum, t) => sum + t.fluencyScore, 0) / userTurns.length;
+    return avg.toFixed(1);
+});
+
+const totalErrors = computed(() => {
+    return turns.value.reduce((sum, turn) => {
+        return sum + (turn.corrections?.length || 0);
+    }, 0);
+});
+
+const sessionDuration = computed(() => {
+    if (!sessionStartTime.value) return '0:00';
+    const seconds = Math.floor((Date.now() - sessionStartTime.value) / 1000);
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+});
+
+// Methods
+const startSession = async () => {
+    isConnecting.value = true;
+    connectionStatus.value = 'Connecting...';
+
+    try {
+        const response = await axios.post(route('english-tutor.token'), {
+            mode: sessionConfig.value.mode,
+            difficulty_level: sessionConfig.value.difficulty,
+            voice: sessionConfig.value.voice
+        });
+
+        sessionId.value = response.data.session_id;
+        currentMode.value = response.data.mode;
+
+        // Connect to OpenAI Realtime API
+        await connectToRealtime(response.data.token, response.data.system_instructions);
+
+        isSessionActive.value = true;
+        sessionStartTime.value = Date.now();
+        connectionStatus.value = 'Connected';
+    } catch (error) {
+        console.error('Failed to start session:', error);
+        alert('Failed to start session: ' + (error.response?.data?.error || error.message));
+        connectionStatus.value = 'Disconnected';
+    } finally {
+        isConnecting.value = false;
+    }
+};
+
+const connectToRealtime = async (token, systemInstructions) => {
+    console.log('Connecting to OpenAI Realtime API with token:', token);
+    console.log('System instructions:', systemInstructions);
+
+    // Initialize audio context
+    audioContext.value = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Request microphone access
+    try {
+        mediaStream.value = await navigator.mediaDevices.getUserMedia({
+            audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+            }
+        });
+
+        currentStatus.value = 'Listening...';
+
+        // DEMO MODE: Simulate conversation for testing
+        // Remove this when you have real Realtime API access
+        startDemoMode();
+
+    } catch (error) {
+        console.error('Failed to access microphone:', error);
+        throw new Error('Microphone access denied');
+    }
+};
+
+// DEMO MODE: Simulates a conversation for testing the UI
+const startDemoMode = () => {
+    console.log('🎭 Demo Mode Active - Simulating conversation');
+
+    // Add welcome message from tutor
+    setTimeout(() => {
+        addTurn({
+            speaker: 'tutor',
+            text: 'Hello! I\'m your English tutor. How are you today?',
+            timestamp: Date.now()
+        });
+    }, 1000);
+
+    // Simulate user speaking after 3 seconds
+    setTimeout(() => {
+        addTurn({
+            speaker: 'user',
+            text: 'I am good, thank you! I want to practice my English.',
+            timestamp: Date.now(),
+            fluencyScore: 85,
+            corrections: []
+        });
+    }, 3000);
+
+    // Tutor responds
+    setTimeout(() => {
+        addTurn({
+            speaker: 'tutor',
+            text: 'Excellent! That\'s great to hear. What would you like to talk about today?',
+            timestamp: Date.now()
+        });
+    }, 5000);
+
+    // User with an error
+    setTimeout(() => {
+        addTurn({
+            speaker: 'user',
+            text: 'I want talk about my favorite hobbies.',
+            timestamp: Date.now(),
+            fluencyScore: 72,
+            corrections: [
+                {
+                    type: 'Grammar',
+                    message: '"want talk" should be "want to talk" - infinitive requires "to"'
+                }
+            ]
+        });
+    }, 8000);
+
+    // Tutor correction
+    setTimeout(() => {
+        addTurn({
+            speaker: 'tutor',
+            text: 'Great topic! Just a small correction: "I want TO talk about my hobbies." Remember to use "to" before the verb. What are your hobbies?',
+            timestamp: Date.now()
+        });
+    }, 10000);
+};
+
+const addTurn = async (turnData) => {
+    turnCounter.value++;
+
+    const turn = {
+        id: turnCounter.value,
+        speaker: turnData.speaker,
+        text: turnData.text,
+        timestamp: turnData.timestamp || Date.now(),
+        fluencyScore: turnData.fluencyScore || null,
+        corrections: turnData.corrections || [],
+        translation: turnData.translation || null,
+        audioUrl: turnData.audioUrl || null
+    };
+
+    turns.value.push(turn);
+    scrollToBottom();
+
+    // Save turn to backend
+    try {
+        await axios.post(route('english-tutor.saveTurn', sessionId.value), {
+            turn_number: turnCounter.value,
+            speaker: turn.speaker,
+            original_text: turn.text,
+            fluency_score: turn.fluencyScore,
+            duration_ms: 2000,
+            response_time_ms: 500
+        });
+    } catch (error) {
+        console.error('Failed to save turn:', error);
+    }
+};
+
+const endSession = async () => {
+    if (!confirm('Are you sure you want to end this session?')) return;
+
+    const duration = Math.floor((Date.now() - sessionStartTime.value) / 1000);
+
+    try {
+        await axios.post(route('english-tutor.end', sessionId.value), {
+            duration_seconds: duration,
+            end_reason: 'user_ended'
+        });
+
+        // Clean up
+        if (mediaStream.value) {
+            mediaStream.value.getTracks().forEach(track => track.stop());
+        }
+        if (audioContext.value) {
+            audioContext.value.close();
+        }
+        if (realtimeConnection.value) {
+            realtimeConnection.value.close();
+        }
+
+        // Reset state
+        isSessionActive.value = false;
+        turns.value = [];
+        sessionId.value = null;
+        connectionStatus.value = 'Disconnected';
+
+        // Reload page to show updated recent sessions
+        router.reload();
+    } catch (error) {
+        console.error('Failed to end session:', error);
+    }
+};
+
+const switchMode = async (mode) => {
+    try {
+        const response = await axios.put(route('english-tutor.updateMode', sessionId.value), {
+            mode: mode
+        });
+
+        currentMode.value = mode;
+
+        // TODO: Update system instructions in the active connection
+        console.log('Updated system instructions:', response.data.system_instructions);
+    } catch (error) {
+        console.error('Failed to switch mode:', error);
+    }
+};
+
+const pauseSession = () => {
+    isPaused.value = true;
+    currentStatus.value = 'Paused';
+    // TODO: Implement actual pause logic
+};
+
+const resumeSession = () => {
+    isPaused.value = false;
+    currentStatus.value = 'Listening...';
+    // TODO: Implement actual resume logic
+};
+
+const startTalking = () => {
+    // TODO: Implement push-to-talk start
+    currentStatus.value = 'Speaking...';
+};
+
+const stopTalking = () => {
+    // TODO: Implement push-to-talk stop
+    currentStatus.value = 'Listening...';
+};
+
+const interruptTutor = () => {
+    // TODO: Implement barge-in
+    console.log('Interrupting tutor');
+};
+
+const replayAudio = (audioUrl) => {
+    const audio = new Audio(audioUrl);
+    audio.play();
+};
+
+const formatTime = (timestamp) => {
+    const date = new Date(timestamp);
+    return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+};
+
+const formatDate = (dateString) => {
+    const date = new Date(dateString);
+    return date.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+};
+
+const formatDuration = (seconds) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+};
+
+// Auto-scroll timeline
+const scrollToBottom = () => {
+    nextTick(() => {
+        if (timeline.value) {
+            timeline.value.scrollTop = timeline.value.scrollHeight;
+        }
+    });
+};
+
+// Cleanup on unmount
+onUnmounted(() => {
+    if (mediaStream.value) {
+        mediaStream.value.getTracks().forEach(track => track.stop());
+    }
+    if (audioContext.value) {
+        audioContext.value.close();
+    }
+});
+</script>

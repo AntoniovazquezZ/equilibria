@@ -41,4 +41,13 @@ return [
         'whatsapp_number' => env('TWILIO_WHATSAPP_NUMBER'),
     ],
 
+    'openai' => [
+        'key' => env('OPENAI_API_KEY'),
+        'api_key' => env('OPENAI_API_KEY'), // Backward compatibility
+    ],
+
+    'youtube' => [
+        'api_key' => env('YOUTUBE_API_KEY'),
+    ],
+
 ];
